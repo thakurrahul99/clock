@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Neon Hacker Vertical Clock + Live Code</title>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --left-width:30%;
+    --bg1:#040506;
+    --bg2:#071116;
+    --neon:#19f0a0;
+    --muted: rgba(25,240,160,0.10);
+    --card-bg: rgba(255,255,255,0.02);
+    --text:#dffcf0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;font-family:'Fira Code', monospace;background:linear-gradient(180deg,var(--bg1),var(--bg2));color:var(--text);-webkit-font-smoothing:antialiased}
+  body{display:flex;overflow:hidden}
+
+  /* left blank area for desktop icons */
+  .left { width:var(--left-width); min-width:180px; border-right:1px solid rgba(255,255,255,0.02);
+    background-image: radial-gradient(rgba(255,255,255,0.008) 1px, transparent 1px); background-size:22px 22px; padding:22px; }
+
+  /* right area */
+  .right { flex:1; position:relative; padding:48px; display:flex; align-items:center; justify-content:center; gap:28px; }
+
+  /* subtle matrix canvas (very faint) */
+  #matrix { position:absolute; inset:0; z-index:1; filter: blur(6px) brightness(0.55) saturate(0.9); opacity:0.10; pointer-events:none; }
+
+  /* clock card */
+  .card { z-index:3; background: linear-gradient(180deg, rgba(255,255,255,0.018), rgba(255,255,255,0.01)); border-left:4px solid var(--muted);
+    padding:26px 34px; border-radius:12px; min-width:320px; width: min(40vw, 420px); box-shadow:0 10px 40px rgba(0,0,0,0.6); display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+
+  .title { color: rgba(200,255,235,0.75); font-size:13px; letter-spacing:1px; text-transform:uppercase; }
+
+  .vclock { display:flex; flex-direction:column; gap:6px; padding-left:6px; align-items:flex-start; }
+
+  .vline { color:var(--neon); font-weight:700; letter-spacing:4px; line-height:1; text-shadow: 0 8px 30px rgba(25,240,160,0.12); font-size: clamp(36px, 7vw, 64px); }
+
+  .meta { color: rgba(200,255,235,0.5); font-size:12px; margin-top:4px; }
+
+  /* code panel */
+  .code-panel { z-index:3; background: rgba(0,0,0,0.45); border-radius:10px; padding:16px; min-width:360px; max-width:520px; max-height:360px; overflow:auto;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.6); color: var(--neon); font-size:13px; border:1px solid rgba(25,240,160,0.06); }
+
+  .code-line { white-space:pre; line-height:1.4em; opacity:0.95; }
+
+  .code-line.dim { color: rgba(25,240,160,0.55); font-size:12.5px; }
+
+  /* typing cursor */
+  .cursor { display:inline-block; width:10px; height:18px; background:var(--neon); margin-left:6px; vertical-align:middle; animation:blink 1s steps(1) infinite; }
+  @keyframes blink{50%{opacity:0}}
+
+  /* responsive */
+  @media (max-width:1000px){ body{justify-content:center} .left{display:none} .right{padding:20px; gap:14px} .code-panel{max-width:86vw; min-width:260px} .card{width:86vw; min-width:unset} }
+</style>
+</head>
+<body>
+  <div class="left" aria-hidden="true">
+    <!-- empty area for desktop icons -->
+  </div>
+
+  <canvas id="matrix" aria-hidden="true"></canvas>
+
+  <div class="right" role="main" aria-label="Clock and code">
+    <!-- Clock -->
+    <div class="card" role="region" aria-label="Vertical clock">
+      <div class="title">SYSTEM CLOCK</div>
+      <div class="vclock" aria-live="polite">
+        <div id="hours" class="vline">00</div>
+        <div id="minutes" class="vline">00</div>
+        <div id="seconds" class="vline">00</div>
+      </div>
+      <div id="tz" class="meta">Time zone: —</div>
+    </div>
+
+    <!-- Live-looking code panel -->
+    <div class="code-panel" aria-hidden="false" id="codePanel">
+      <!-- lines appended via JS -->
+      <div class="code-line dim">// Running background monitor...</div>
+    </div>
+  </div>
+
+<script>
+/* ---------- subtle matrix background (faint) ---------- */
+const canvas = document.getElementById('matrix');
+const ctx = canvas.getContext('2d');
+
+function setSize() {
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+  cols = Math.floor(canvas.width / fSize);
+  drops = Array(cols).fill(1);
+}
+const fSize = 12;
+let cols = 0;
+let drops = [];
+setSize();
+window.addEventListener('resize', setSize);
+
+const charset = '01';
+function drawMatrix(){
+  ctx.fillStyle = 'rgba(0,0,0,0.06)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#0df2b0';
+  ctx.font = fSize+'px monospace';
+  for(let i=0;i<drops.length;i++){
+    const txt = charset.charAt(Math.floor(Math.random()*charset.length));
+    const x = i * fSize;
+    const y = drops[i] * fSize;
+    ctx.fillText(txt, x, y);
+    if(y > canvas.height && Math.random()>0.985) drops[i]=0;
+    drops[i]++;
+  }
+}
+setInterval(drawMatrix, 80);
+
+/* ---------- vertical clock update ---------- */
+function updateClock(){
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2,'0');
+  const m = String(now.getMinutes()).padStart(2,'0');
+  const s = String(now.getSeconds()).padStart(2,'0');
+  document.getElementById('hours').textContent = h;
+  document.getElementById('minutes').textContent = m;
+  document.getElementById('seconds').textContent = s;
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+/* timezone */
+try{
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  document.getElementById('tz').textContent = 'Time zone: ' + tz;
+}catch(e){}
+
+/* ---------- live-ish code panel logic ---------- */
+const panel = document.getElementById('codePanel');
+
+// Some realistic-looking code/log lines to rotate through
+const liveLines = [
+  "const monitor = require('sys-monitor');",
+  "monitor.init({ mode: 'silent', watch: ['clock','rtc'] });",
+  "=> heartbeat: OK",
+  "fetchTimeSync('ntp.pool.org').then(sync => apply(sync));",
+  "socket.open('10.0.0.23', 8080);",
+  "encryptStream(stream, { alg: 'aes-256-gcm' });",
+  "if (latency > 120) { adjustBuffer(); }",
+  "process.nextTick(() => { cleanupDelays(); });",
+  "logger.info('[clock] tick ' + Date.now());",
+  "watchdog.reset(); // safe",
+  "readRTC(); readBattery();",
+  "applyPatches(); // low-priority",
+  "gc(); // memory cleared",
+  "loop.start('heartbeat');",
+  "=> sync complete"
+];
+
+// We'll keep a rolling buffer of lines to show (maxLines)
+const maxLines = 18;
+const buffer = [];
+
+// Seed with a few dim lines
+buffer.push("// Background system monitor active");
+buffer.push("// Listening to hardware clock...");
+buffer.push("");
+
+// Render buffer into panel
+function renderPanel() {
+  panel.innerHTML = '';
+  buffer.forEach((ln, idx) => {
+    const div = document.createElement('div');
+    div.className = 'code-line';
+    // make earliest lines dimmer
+    if(idx < 2) div.classList.add('dim');
+    div.textContent = ln;
+    panel.appendChild(div);
+  });
+  // keep scroll at bottom
+  panel.scrollTop = panel.scrollHeight;
+}
+
+// Add a new live line every interval (but not too fast)
+let li = 0;
+function pushLiveLine() {
+  // pick next content: sometimes pick from liveLines or generate a timestamp log
+  if(Math.random() < 0.75) {
+    buffer.push(liveLines[li % liveLines.length]);
+    li++;
+  } else {
+    buffer.push("tick: " + new Date().toISOString());
+  }
+  // trim buffer
+  while(buffer.length > maxLines) buffer.shift();
+  renderPanel();
+}
+// start with a few
+for(let i=0;i<6;i++) pushLiveLine();
+setInterval(pushLiveLine, 900 + Math.random()*400); // variable interval
+
+/* small breathing effect on card so it looks alive but subtle */
+const card = document.querySelector('.card');
+let breath = 0;
+setInterval(()=> {
+  breath = (breath + 1) % 40;
+  const blur = 10 + Math.sin(breath/8) * 4;
+  card.style.boxShadow = `0 10px ${10 + Math.abs(Math.sin(breath/6))*30}px rgba(0,0,0,0.6)`;
+}, 200);
+</script>
+</body>
+</html>
